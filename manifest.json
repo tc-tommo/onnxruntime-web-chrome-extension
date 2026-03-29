@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "ONNX Runtime Extension Template",
+  "version": "1.0.0",
+  "description": "Chrome Extension template for loading and running ONNX models via ONNX Runtime Web in an offscreen document",
+
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+
+  "permissions": ["offscreen"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "ONNX Model Status"
+  },
+
+  "background": {
+    "service_worker": "background.js"
+  },
+
+  "web_accessible_resources": [
+    {
+      "resources": ["lib/*", "lib/*.mjs", "model.onnx"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

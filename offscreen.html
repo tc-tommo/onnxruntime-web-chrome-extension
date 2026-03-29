@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<!--
+  offscreen.html
+  Hidden background page that provides a normal web context for ONNX Runtime Web.
+  WASM and dynamic import() are blocked in MV3 service workers, so this document
+  acts as a proxy with full web API access.
+-->
+<script src="lib/ort.min.js"></script>
+<script src="offscreen.js"></script>
