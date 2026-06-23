@@ -127,7 +127,8 @@ async function loadModel() {
     const buffer = await fetch(MODEL_URL).then((r) => r.arrayBuffer());
 
     session = await ort.InferenceSession.create(buffer, {
-      executionProviders: ['webnn', 'webgpu', 'webgl', 'wasm'],
+// 2026-06-23: WebNN is unavailable in chrome normally, attempting causes a panic in ort and model loading fails.
+      executionProviders: [/*'webnn', 'webgpu', 'webgl', 'wasm'],
     });
 
     modelStatus = 'ready';
