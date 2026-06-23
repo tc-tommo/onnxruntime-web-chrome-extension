@@ -27,7 +27,7 @@
 
   "web_accessible_resources": [
     {
-      "resources": ["lib/*", "lib/*.mjs", "model_q4.onnx"],
+      "resources": ["lib/*", "lib/*.mjs", "model_q4.onnx", "tokenizer.json", "tokenizer_config.json"],
       "matches": ["<all_urls>"]
     }
   ]
