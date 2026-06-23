@@ -5,64 +5,19 @@
   <style>
     body {
       font-family: system-ui, sans-serif;
-      width: 280px;
+      width: 200px;
       padding: 12px;
       margin: 0;
-    }
-    #status {
-      font-size: 14px;
-      margin-bottom: 8px;
-    }
-    #status.loading { color: #888; }
-    #status.ready   { color: green; }
-    #status.error   { color: red; }
-    .section {
-      margin-bottom: 10px;
-    }
-    label {
-      font-size: 12px;
-      display: block;
-      margin-bottom: 2px;
-    }
-    input {
-      width: 100%;
-      box-sizing: border-box;
-      font-size: 12px;
-      padding: 4px;
-      margin-bottom: 6px;
-    }
-    .hint {
-      font-size: 10px;
-      color: #888;
-      margin-bottom: 6px;
     }
     button {
       width: 100%;
       padding: 6px;
       font-size: 13px;
-      margin-top: 4px;
-    }
-    #result {
-      font-size: 12px;
-      margin-top: 8px;
-      word-break: break-all;
     }
   </style>
 </head>
 <body>
-  <div id="status" class="loading">Loading...</div>
-  <button id="reload">Reload Model</button>
-
-  <div class="section">
-    <label>Input A (12 floats, 3x4)</label>
-    <input id="inputA" type="text" value="1,2,3,4,5,6,7,8,9,10,11,12" placeholder="comma-separated">
-    <label>Input B (12 floats, 4x3)</label>
-    <input id="inputB" type="text" value="10,20,30,40,50,60,70,80,90,100,110,120" placeholder="comma-separated">
-    <button id="run" disabled>Run Inference</button>
-  </div>
-
-  <div id="result"></div>
-  <script src="lib/ort.min.js"></script>
+  <button id="openOffscreen">Open Offscreen</button>
   <script src="popup.js"></script>
 </body>
 </html>

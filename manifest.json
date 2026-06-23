@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "ONNX Runtime Extension Template",
+  "name": "ONNX Q4 Classifier",
   "version": "1.0.0",
   "description": "Chrome Extension template for loading and running ONNX models via ONNX Runtime Web in an offscreen document",
 
@@ -8,7 +8,7 @@
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
 
-  "permissions": ["offscreen"],
+  "permissions": ["offscreen", "tabs"],
   "action": {
     "default_popup": "popup.html",
     "default_title": "ONNX Model Status"
@@ -18,9 +18,16 @@
     "service_worker": "background.js"
   },
 
+  "content_scripts": [
+    {
+      "matches": ["https://www.google.com/*", "https://google.com/*"],
+      "js": ["content.js"]
+    }
+  ],
+
   "web_accessible_resources": [
     {
-      "resources": ["lib/*", "lib/*.mjs", "model.onnx"],
+      "resources": ["lib/*", "lib/*.mjs", "model_q4.onnx"],
       "matches": ["<all_urls>"]
     }
   ]
