@@ -43,9 +43,9 @@ function checkModelStatus() {
   });
 }
 
-function runInference(feeds) {
+function runInference(item) {
   const id = crypto.randomUUID();
-  return postMessage({ type: 'RUN_INFERENCE', id, feeds });
+  return postMessage({ type: 'RUN_INFERENCE', id, text: item.input });
 }
 
 async function runDummyBatch() {

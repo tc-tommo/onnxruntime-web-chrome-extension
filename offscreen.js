@@ -5,9 +5,10 @@
  * and dynamic import() work without restriction.
  *
  * Responsibilities:
+ *   - Load tokenizer.json + tokenizer_config.json via lib/tokenizers.mjs
  *   - Load model_q4.onnx into an ort.InferenceSession on startup
+ *   - Tokenize plaintext RUN_INFERENCE payloads from the content script
  *   - Respond to MODEL_STATUS and RELOAD_MODEL via long-lived port
- *   - Handle RUN_INFERENCE requests (batched inference, return output)
  *
  * ── Required files in /lib/ (onnxruntime-web v1.19+) ─────────────────────
  *
@@ -15,18 +16,74 @@
  *   ort-wasm-simd-threaded.wasm      – Main WASM binary (SIMD + threading enabled)
  *   ort-wasm-simd-threaded.jsep.wasm – Alias for the WASM binary (JSEP/WebNN/WebGPU)
  *   ort-wasm-simd-threaded.jsep.mjs  – Module loader for JSEP/WebNN/WebGPU
+ *   tokenizers.mjs                   – Hugging Face–compatible tokenizer runtime
  *
- *   cp node_modules/onnxruntime-web/dist/ort.min.js                       lib/
- *   cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm      lib/
- *   cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm lib/
- *   cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs  lib/
+ * ── Tokenizer assets (repo root) ─────────────────────────────────────────
+ *
+ *   tokenizer.json        – Vocab, merges, pre/post processors
+ *   tokenizer_config.json – Special tokens, max length, tokenizer class
  */
 
-const MODEL_URL = chrome.runtime.getURL('model_q4.onnx');
+const MODEL_URL            = chrome.runtime.getURL('model_q4.onnx');
+const TOKENIZER_JSON_URL   = chrome.runtime.getURL('tokenizer.json');
+const TOKENIZER_CONFIG_URL = chrome.runtime.getURL('tokenizer_config.json');
+const TOKENIZERS_MODULE_URL = chrome.runtime.getURL('lib/tokenizers.mjs');
 
-let session     = null;
-let modelStatus = 'loading';   // 'loading' | 'ready' | 'error'
-let port        = null;
+let session          = null;
+let tokenizer        = null;
+let modelStatus      = 'loading';   // 'loading' | 'ready' | 'error'
+let tokenizerStatus  = 'loading';   // 'loading' | 'ready' | 'error'
+let port             = null;
+
+// ── Tokenization ──────────────────────────────────────────────────────────
+
+async function loadTokenizer() {
+  tokenizerStatus = 'loading';
+  tokenizer       = null;
+  try {
+    const [{ Tokenizer }, tokenizerJson, configJson] = await Promise.all([
+      import(TOKENIZERS_MODULE_URL),
+      fetch(TOKENIZER_JSON_URL).then((r) => {
+        if (!r.ok) throw new Error(`tokenizer.json: HTTP ${r.status}`);
+        return r.json();
+      }),
+      fetch(TOKENIZER_CONFIG_URL).then((r) => {
+        if (!r.ok) throw new Error(`tokenizer_config.json: HTTP ${r.status}`);
+        return r.json();
+      }),
+    ]);
+
+    tokenizer = new Tokenizer(tokenizerJson, configJson);
+    tokenizerStatus = 'ready';
+    console.log('[Tokenizer] Ready | class:', configJson.tokenizer_class);
+  } catch (err) {
+    tokenizerStatus = 'error';
+    console.error('[Tokenizer] Failed to load:', err);
+  }
+  pushModelStatus();
+}
+
+function tokenizeText(text) {
+  if (tokenizerStatus !== 'ready' || !tokenizer) {
+    throw new Error('Tokenizer not ready');
+  }
+  if (typeof text !== 'string' || text.length === 0) {
+    throw new Error('text must be a non-empty string');
+  }
+
+  const maxLen = tokenizer.config.model_max_length ?? 512;
+  const encoded = tokenizer.encode(text, { add_special_tokens: true });
+
+  if (encoded.ids.length > maxLen) {
+    encoded.ids = encoded.ids.slice(0, maxLen);
+    encoded.attention_mask = encoded.attention_mask.slice(0, maxLen);
+  }
+
+  return {
+    input_ids: { data: encoded.ids, shape: [1, encoded.ids.length] },
+    attention_mask: { data: encoded.attention_mask, shape: [1, encoded.attention_mask.length] },
+  };
+}
 
 // ── Tensor helpers ────────────────────────────────────────────────────────
 
@@ -112,9 +169,14 @@ navigator.gpu.requestAdapter().then((adapter) => {
 
 function pushModelStatus() {
   if (!port) return;
+
+  const ready = modelStatus === 'ready' && tokenizerStatus === 'ready';
+  const error = modelStatus === 'error' || tokenizerStatus === 'error';
+  const status = ready ? 'ready' : error ? 'error' : 'loading';
+
   port.postMessage({
-    type: modelStatus === 'ready' ? 'MODEL_READY' : 'MODEL_ERROR',
-    status: modelStatus,
+    type: ready ? 'MODEL_READY' : error ? 'MODEL_ERROR' : 'MODEL_STATUS',
+    status,
   });
 }
 
@@ -127,8 +189,8 @@ async function loadModel() {
     const buffer = await fetch(MODEL_URL).then((r) => r.arrayBuffer());
 
     session = await ort.InferenceSession.create(buffer, {
-// 2026-06-23: WebNN is unavailable in chrome normally, attempting causes a panic in ort and model loading fails.
-      executionProviders: [/*'webnn', 'webgpu', 'webgl', 'wasm'],
+      // 2026-06-23: WebNN is unavailable in chrome normally, attempting causes a panic in ort and model loading fails.
+      executionProviders: [/*'webnn',*/ 'webgpu', 'wasm'],
     });
 
     modelStatus = 'ready';
@@ -150,13 +212,19 @@ function connectPort() {
 
 function handlePortMessage(msg) {
   if (msg.type === 'MODEL_STATUS') {
-    port.postMessage({ type: 'MODEL_STATUS', id: msg.id, status: modelStatus });
+    const ready = modelStatus === 'ready' && tokenizerStatus === 'ready';
+    const error = modelStatus === 'error' || tokenizerStatus === 'error';
+    const status = ready ? 'ready' : error ? 'error' : 'loading';
+    port.postMessage({ type: 'MODEL_STATUS', id: msg.id, status });
     return;
   }
 
   if (msg.type === 'RELOAD_MODEL') {
-    loadModel().then(() => {
-      port.postMessage({ type: 'MODEL_STATUS', id: msg.id, status: modelStatus });
+    Promise.all([loadTokenizer(), loadModel()]).then(() => {
+      const ready = modelStatus === 'ready' && tokenizerStatus === 'ready';
+      const error = modelStatus === 'error' || tokenizerStatus === 'error';
+      const status = ready ? 'ready' : error ? 'error' : 'loading';
+      port.postMessage({ type: 'MODEL_STATUS', id: msg.id, status });
     });
     return;
   }
@@ -166,8 +234,26 @@ function handlePortMessage(msg) {
       port.postMessage({ type: 'INFERENCE_ERROR', id: msg.id, error: 'Model not ready' });
       return;
     }
+    if (tokenizerStatus !== 'ready' || !tokenizer) {
+      port.postMessage({ type: 'INFERENCE_ERROR', id: msg.id, error: 'Tokenizer not ready' });
+      return;
+    }
 
-    enqueueInference(msg.feeds).then((result) => {
+    let feeds;
+    try {
+      if (msg.feeds) {
+        feeds = msg.feeds;
+      } else if (typeof msg.text === 'string') {
+        feeds = tokenizeText(msg.text);
+      } else {
+        throw new Error('RUN_INFERENCE requires a text or feeds field');
+      }
+    } catch (err) {
+      port.postMessage({ type: 'INFERENCE_ERROR', id: msg.id, error: err.message });
+      return;
+    }
+
+    enqueueInference(feeds).then((result) => {
       if (result.error) {
         port.postMessage({ type: 'INFERENCE_ERROR', id: msg.id, error: result.error });
       } else {
@@ -178,4 +264,5 @@ function handlePortMessage(msg) {
 }
 
 connectPort();
+loadTokenizer();
 loadModel();
