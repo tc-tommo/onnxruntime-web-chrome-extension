@@ -94,6 +94,10 @@ function createTensor({ data, shape, dtype = 'float32' }) {
   return new ort.Tensor(dtype, Float32Array.from(data), shape);
 }
 
+function logitsToClassification([neg, pos]) {
+  return pos >= neg ? 1 : 0;
+}
+
 // ── Batched inference queue ───────────────────────────────────────────────
 
 const pendingRuns = [];
@@ -120,7 +124,7 @@ function flushBatch() {
   runChain = runChain
     .then(() => runBatchedInference(batch.map((b) => b.feeds)))
     .then((results) => {
-      batch.forEach((item, i) => item.resolve({ logits: results[i] }));
+      batch.forEach((item, i) => item.resolve({ classification: results[i] }));
     })
     .catch((err) => {
       batch.forEach((item) => item.resolve({ error: err.message }));
@@ -156,7 +160,7 @@ async function runBatchedInference(feedsList) {
 
   const outputs = [];
   for (let i = 0; i < batchSize; i++) {
-    outputs.push([logits[i * 2], logits[i * 2 + 1]]);
+    outputs.push(logitsToClassification([logits[i * 2], logits[i * 2 + 1]]));
   }
   return outputs;
 }
@@ -257,7 +261,7 @@ function handlePortMessage(msg) {
       if (result.error) {
         port.postMessage({ type: 'INFERENCE_ERROR', id: msg.id, error: result.error });
       } else {
-        port.postMessage({ type: 'INFERENCE_RESULT', id: msg.id, logits: result.logits });
+        port.postMessage({ type: 'INFERENCE_RESULT', id: msg.id, classification: result.classification });
       }
     });
   }
